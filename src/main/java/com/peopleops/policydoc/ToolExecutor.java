@@ -5,6 +5,7 @@ import com.peopleops.leave.*;
 import com.peopleops.attendance.AttendanceRepository;
 import com.peopleops.leave.HolidayRepository;
 import com.peopleops.security.AuthenticatedUser;
+import com.peopleops.ticket.SupportTicketService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -26,10 +27,11 @@ public class ToolExecutor {
     private final HolidayRepository holidayRepository;
     private final AttendanceRepository attendanceRepository;
     private final RagService ragService;
+    private final SupportTicketService ticketService;
 
     public static final List<String> MUTATING_TOOLS = List.of(
             "apply_leave", "cancel_leave", "approve_leave", "reject_leave",
-            "checkin", "checkout"
+            "checkin", "checkout", "raise_ticket", "update_ticket"
     );
 
     public String execute(String toolName, JsonNode args, AuthenticatedUser user) {
@@ -48,12 +50,60 @@ public class ToolExecutor {
                 case "checkout" -> checkout(user);
                 case "get_team_leaves" -> getTeamLeaves(args, user);
                 case "answer_policy_question" -> answerPolicy(args, user);
+                case "raise_ticket"   -> raiseTicket(args, user);
+                case "get_my_tickets" -> getMyTickets(args, user);
+                case "get_all_tickets" -> getAllTickets(args, user);
+                case "update_ticket"  -> updateTicket(args, user);
                 default -> "Unknown tool: " + toolName;
             };
         } catch (Exception e) {
             log.error("Tool {} failed: {}", toolName, e.getMessage());
             return "Error executing " + toolName + ": " + e.getMessage();
         }
+    }
+
+    // ── ticket methods ───────────────────────────────────────────────────────
+
+    private String raiseTicket(JsonNode args, AuthenticatedUser user) {
+        var req = new SupportTicketService.RaiseTicketRequest(
+                args.path("subject").asText(),
+                args.path("description").asText(),
+                args.has("category") ? args.path("category").asText() : null,
+                args.has("priority") ? args.path("priority").asText() : null);
+        var t = ticketService.raise(req, user);
+        return String.format("Ticket #%d raised successfully!\nSubject: %s\nCategory: %s | Priority: %s | Status: OPEN\n\nYour HR team has been notified and will respond shortly.",
+                t.id(), t.subject(), t.category(), t.priority());
+    }
+
+    private String getMyTickets(JsonNode args, AuthenticatedUser user) {
+        var tickets = ticketService.myTickets(user);
+        if (tickets.isEmpty()) return "You have no support tickets yet.";
+        var sb = new StringBuilder("| # | Subject | Category | Priority | Status |\n|---|---|---|---|---|\n");
+        for (var t : tickets)
+            sb.append(String.format("| #%d | %s | %s | %s | %s |\n",
+                    t.id(), t.subject(), t.category(), t.priority(), t.status()));
+        return sb.toString();
+    }
+
+    private String getAllTickets(JsonNode args, AuthenticatedUser user) {
+        String status = args != null && args.has("status") ? args.path("status").asText() : null;
+        var tickets = ticketService.orgTickets(user, status);
+        if (tickets.isEmpty()) return "No tickets found" + (status != null ? " with status " + status : "") + ".";
+        var sb = new StringBuilder("| # | Subject | Category | Priority | Status |\n|---|---|---|---|---|\n");
+        for (var t : tickets)
+            sb.append(String.format("| #%d | %s | %s | %s | %s |\n",
+                    t.id(), t.subject(), t.category(), t.priority(), t.status()));
+        return sb.toString();
+    }
+
+    private String updateTicket(JsonNode args, AuthenticatedUser user) {
+        Long id = args.path("ticket_id").asLong();
+        String status = args.path("status").asText();
+        String resolution = args.has("resolution") ? args.path("resolution").asText() : null;
+        var req = new SupportTicketService.UpdateTicketRequest(status, resolution);
+        var t = ticketService.update(id, req, user);
+        return String.format("Ticket #%d updated to %s.%s", t.id(), t.status(),
+                t.resolution() != null ? " Resolution: " + t.resolution() : "");
     }
 
     public String buildConfirmationSummary(String toolName, JsonNode args) {
@@ -70,6 +120,9 @@ public class ToolExecutor {
                     (args.has("reason") ? " — Reason: " + args.path("reason").asText() : "");
             case "checkin" -> "Mark check-in for today";
             case "checkout" -> "Mark check-out for today";
+            case "raise_ticket" -> "Raise ticket: " + args.path("subject").asText();
+            case "update_ticket" -> "Update ticket #" + args.path("ticket_id").asLong()
+                    + " → " + args.path("status").asText();
             default -> "Execute: " + toolName;
         };
     }

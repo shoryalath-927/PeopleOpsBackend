@@ -119,4 +119,14 @@ public class RoleController {
         return ResponseEntity.ok(ApiResponse.success(roleService.getUsersForRole(roleId), "Users fetched successfully"));
     }
 
+    /** All modules — used by the permissions editor to show every module even if unassigned. */
+    @GetMapping("/modules")
+    @PreAuthorize("hasAnyRole('HR_ADMIN','MANAGER')")
+    public ResponseEntity<ApiResponse<List<ModuleOption>>> getAllModules() {
+        List<ModuleOption> modules = roleService.getAllModules();
+        return ResponseEntity.ok(ApiResponse.success(modules, "Modules fetched successfully"));
+    }
+
+    /** Convenience record so we don't need a separate DTO file. */
+    record ModuleOption(Long id, String name) {}
 }

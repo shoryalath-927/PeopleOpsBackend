@@ -34,4 +34,8 @@ public class LeaveType extends BaseEntity {
 
     @Column(name = "requires_document_after_days")
     private Integer requiresDocumentAfterDays;
+
+    /** MALE / FEMALE / OTHER — null means available to all genders. */
+    @Column(name = "applicable_gender", length = 10)
+    private String applicableGender;
 }

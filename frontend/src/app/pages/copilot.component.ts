@@ -6,7 +6,7 @@ import { map } from 'rxjs/operators';
 import { AuthService, ApiResponse } from '../core/auth.service';
 import { DataService } from '../core/data.service';
 import { LeaveApiService } from '../core/leave-api.service';
-import { ChatApiService, LiveMessage, LiveSession } from '../core/chat-api.service';
+import { ChatApiService, LiveMessage, LiveSession, LeaveFormData, TicketFormData } from '../core/chat-api.service';
 
 type Message = LiveMessage;
 type Session = LiveSession;
@@ -46,14 +46,92 @@ type Session = LiveSession;
                 <p [innerHTML]="m.text | md"></p>
               </div>
 
-              <!-- Option chips — shown only on the last message -->
-              <div class="option-chips" *ngIf="m === lastMsg && m.options?.length && !activeSession?.typing">
+              <!-- Interactive leave form — shown instead of chips when AI detects leave intent -->
+              <div class="leave-form-card" *ngIf="m === lastMsg && m.leaveForm && !activeSession?.typing">
+                <div class="leave-form-title"><app-icon name="calendar" [size]="16"></app-icon>Apply for leave</div>
+                <div class="leave-form-fields">
+                  <label>
+                    Leave type
+                    <select [(ngModel)]="lf.code" name="lf_type">
+                      <option *ngFor="let t of m.leaveForm.types" [value]="t.code">
+                        {{ t.name }} ({{ t.available }} left)
+                      </option>
+                    </select>
+                  </label>
+                  <label>
+                    Start date
+                    <input type="date" [(ngModel)]="lf.start" name="lf_start" [min]="today" />
+                  </label>
+                  <label>
+                    End date
+                    <input type="date" [(ngModel)]="lf.end" name="lf_end" [min]="lf.start || today" />
+                  </label>
+                  <label class="lf-wide">
+                    Reason <small>(optional)</small>
+                    <input [(ngModel)]="lf.reason" name="lf_reason" placeholder="e.g. Fever, family event" />
+                  </label>
+                </div>
+                <div class="leave-form-actions">
+                  <button class="btn btn-primary" [disabled]="submittingLeave" (click)="submitLeaveForm(m)">
+                    <span class="spinner" *ngIf="submittingLeave"></span>
+                    <app-icon name="checkCircle" [size]="15" *ngIf="!submittingLeave"></app-icon>
+                    {{ submittingLeave ? 'Applying…' : 'Apply leave' }}
+                  </button>
+                  <button class="btn" (click)="m.leaveForm = null; leaveFormError = ''">Dismiss</button>
+                  <span class="error" *ngIf="leaveFormError" style="font-size:12px">{{ leaveFormError }}</span>
+                </div>
+              </div>
+
+              <!-- Interactive ticket form — shown when AI detects ticket intent -->
+              <div class="leave-form-card" *ngIf="m === lastMsg && m.ticketForm && !activeSession?.typing">
+                <div class="leave-form-title"><app-icon name="help" [size]="16"></app-icon>Raise a support ticket</div>
+                <div class="leave-form-fields">
+                  <label class="lf-wide">
+                    Subject <small>(required)</small>
+                    <input [(ngModel)]="tf.subject" name="tf_subject" placeholder="e.g. My attendance on 15 Nov is incorrect" />
+                  </label>
+                  <label class="lf-wide">
+                    Description <small>(required)</small>
+                    <textarea [(ngModel)]="tf.description" name="tf_description" rows="3" placeholder="Describe the issue in detail…"></textarea>
+                  </label>
+                  <label>
+                    Category
+                    <select [(ngModel)]="tf.category" name="tf_category">
+                      <option value="LEAVE">Leave</option>
+                      <option value="ATTENDANCE">Attendance</option>
+                      <option value="PAYROLL">Payroll</option>
+                      <option value="IT">IT</option>
+                      <option value="HR_POLICY">HR Policy</option>
+                      <option value="GENERAL">General</option>
+                    </select>
+                  </label>
+                  <label>
+                    Priority
+                    <select [(ngModel)]="tf.priority" name="tf_priority">
+                      <option value="HIGH">High</option>
+                      <option value="MEDIUM">Medium</option>
+                      <option value="LOW">Low</option>
+                    </select>
+                  </label>
+                </div>
+                <div class="leave-form-actions">
+                  <button class="btn btn-primary" [disabled]="submittingTicket" (click)="submitTicketForm(m)">
+                    <span class="spinner" *ngIf="submittingTicket"></span>
+                    <app-icon name="checkCircle" [size]="15" *ngIf="!submittingTicket"></app-icon>
+                    {{ submittingTicket ? 'Raising…' : 'Raise ticket' }}
+                  </button>
+                  <button class="btn" (click)="m.ticketForm = null; ticketFormError = ''">Dismiss</button>
+                  <span class="error" *ngIf="ticketFormError" style="font-size:12px">{{ ticketFormError }}</span>
+                </div>
+              </div>
+
+              <!-- Option chips -->
+              <div class="option-chips" *ngIf="m === lastMsg && m.options?.length && !activeSession?.typing && !m.leaveForm && !m.ticketForm">
                 <button class="option-chip" *ngFor="let opt of m.options" (click)="pickOption(opt)">
                   {{ opt }}
                 </button>
               </div>
 
-              <!-- Confirmation prompt (shown when requiresConfirmation and options are chips) -->
               <div class="action-meta" *ngIf="m.requiresConfirmation && m === lastMsg">
                 <span class="logged"><app-icon name="lock" [size]="13"></app-icon>Action will be logged to Audit Trail</span>
               </div>
@@ -141,12 +219,12 @@ export class CopilotComponent implements OnInit, OnDestroy, AfterViewChecked {
   upcomingHolidays: { date: string; name: string }[] = [];
 
   starters = [
-    { label: 'Apply leave', icon: 'plane', tone: 'blue', prompt: 'I want to apply for earned leave from Dec 24 to Dec 31. Can you help?' },
+    { label: 'Apply leave', icon: 'plane', tone: 'blue', prompt: 'I want to apply for leave' },
     { label: 'My balance', icon: 'calendar', tone: 'violet', prompt: 'What is my leave balance for this year?' },
-    { label: 'Sick tomorrow', icon: 'zap', tone: 'red', prompt: 'Apply sick leave for tomorrow' },
-    { label: 'Policy question', icon: 'help', tone: 'green', prompt: 'What are the carry-forward rules for earned leave?' },
+    { label: 'Sick tomorrow', icon: 'zap', tone: 'red', prompt: 'I need sick leave for tomorrow' },
+    { label: 'Raise a ticket', icon: 'help', tone: 'green', prompt: 'I want to raise a support ticket' },
   ];
-  followUps = ['What is my leave balance?', 'Show upcoming holidays', 'Apply sick leave for tomorrow', 'What are my pending leaves?'];
+  followUps = ['What is my leave balance?', 'Apply leave', 'Show upcoming holidays', 'What are my pending leaves?'];
 
   constructor(
     public data: DataService,
@@ -161,10 +239,24 @@ export class CopilotComponent implements OnInit, OnDestroy, AfterViewChecked {
   get firstName(): string { return (this.auth.session?.name || 'there').split(/\s+/)[0]; }
   get orgName(): string { return this.auth.session?.orgName || 'Company'; }
   get pendingConfirmation(): boolean { return !!this.lastMsg?.requiresConfirmation; }
+  get today(): string { return new Date().toISOString().slice(0, 10); }
+
+  /** State for the interactive leave form card. */
+  lf = { code: '', start: '', end: '', reason: '' };
+
+  private lastMsgId: string | undefined;
 
   get lastMsg(): Message | undefined {
     const msgs = this.activeSession?.messages ?? [];
-    return msgs[msgs.length - 1];
+    const m = msgs[msgs.length - 1];
+    // Build a stable id for this message so we only init forms once
+    const msgId = m ? `${this.activeSession?.id}-${msgs.length}` : undefined;
+    if (msgId !== this.lastMsgId) {
+      this.lastMsgId = msgId;
+      if (m?.leaveForm && m.leaveForm.types.length) this.initLeaveForm(m.leaveForm);
+      if (m?.ticketForm) this.initTicketForm(m.ticketForm);
+    }
+    return m;
   }
 
   ngOnInit(): void {
@@ -234,19 +326,125 @@ export class CopilotComponent implements OnInit, OnDestroy, AfterViewChecked {
     if (isNew) this.router.navigate(['/chat', session.id]);
   }
 
-  confirm(): void { this.ask('confirm'); }
+  /** Pre-fill form when a leaveForm message arrives. */
+  private initLeaveForm(form: LeaveFormData): void {
+    this.lf = {
+      code:   form.prefillCode   ?? (form.types[0]?.code ?? ''),
+      start:  form.prefillStartDate ?? '',
+      end:    form.prefillEndDate   ?? '',
+      reason: '',
+    };
+  }
+
+  /** Pre-fill ticket form when a ticketForm message arrives. */
+  private initTicketForm(form: TicketFormData): void {
+    this.tf = {
+      subject:     form.prefillSubject      ?? '',
+      description: form.prefillDescription  ?? '',
+      category:    form.prefillCategory     ?? 'GENERAL',
+      priority:    form.prefillPriority     ?? 'MEDIUM',
+    };
+    this.ticketFormError = '';
+  }
+
+  submittingLeave = false;
+  leaveFormError = '';
+
+  /** State for the interactive ticket form card. */
+  tf = { subject: '', description: '', category: 'GENERAL', priority: 'MEDIUM' };
+  submittingTicket = false;
+  ticketFormError = '';
+
+  /** Submits the interactive leave form DIRECTLY to the REST API — no LLM round-trip. */
+  submitLeaveForm(msg: LiveMessage): void {
+    if (!this.lf.code || !this.lf.start || !this.lf.end) {
+      this.leaveFormError = 'Please fill leave type, start date and end date.';
+      return;
+    }
+    this.leaveFormError = '';
+    this.submittingLeave = true;
+
+    this.http.post<any>('/api/leaves/apply', {
+      leaveTypeId: msg.leaveForm!.types.find(t => t.code === this.lf.code)?.id ?? 0,
+      startDate: this.lf.start,
+      endDate: this.lf.end,
+      reason: this.lf.reason.trim(),
+    }).subscribe({
+      next: res => {
+        this.submittingLeave = false;
+        const leave = res.data;
+        const typeName = msg.leaveForm?.types.find(t => t.code === this.lf.code)?.name ?? this.lf.code;
+        msg.leaveForm = null;
+        // Add a synthetic success assistant message so it appears in the conversation
+        this.activeSession?.messages.push({
+          role: 'assistant',
+          text: `Leave applied successfully! **Request #${leave?.id}** — ${typeName} from **${this.lf.start}** to **${this.lf.end}** (${leave?.days ?? '?'} working day${leave?.days === 1 ? '' : 's'}). Status: **Pending approval**.`,
+          options: ['What is my leave balance?', 'Show my pending leaves'],
+        });
+        this.chatApi.loadHistory();
+        this.lastCount = 0;
+      },
+      error: e => {
+        this.submittingLeave = false;
+        this.leaveFormError = e.error?.message || 'Could not apply leave. Please try again.';
+      },
+    });
+  }
+
+  /** Submits the interactive ticket form DIRECTLY to the REST API — no LLM round-trip. */
+  submitTicketForm(msg: LiveMessage): void {
+    if (!this.tf.subject.trim() || !this.tf.description.trim()) {
+      this.ticketFormError = 'Please fill in subject and description.';
+      return;
+    }
+    this.ticketFormError = '';
+    this.submittingTicket = true;
+
+    this.http.post<any>('/api/tickets', {
+      subject: this.tf.subject.trim(),
+      description: this.tf.description.trim(),
+      category: this.tf.category,
+      priority: this.tf.priority,
+    }).subscribe({
+      next: res => {
+        this.submittingTicket = false;
+        const ticket = res.data;
+        msg.ticketForm = null;
+        this.activeSession?.messages.push({
+          role: 'assistant',
+          text: `Ticket raised successfully! **#${ticket?.id}** — _${this.tf.subject}_ (${this.tf.category} · ${this.tf.priority}). Status: **Open**. Your HR team will respond shortly.`,
+          options: ['Show my tickets', 'Raise another ticket'],
+        });
+        this.chatApi.loadHistory();
+        this.lastCount = 0;
+      },
+      error: e => {
+        this.submittingTicket = false;
+        this.ticketFormError = e.error?.message || 'Could not raise ticket. Please try again.';
+      },
+    });
+  }
+
+  confirm(): void {
+    // Include the pending action summary so the AI can re-execute even if its in-memory
+    // session was reset (e.g. after a backend restart between the request and the confirm).
+    const summary = this.lastMsg?.pendingAction;
+    this.ask(summary ? `confirm — ${summary}` : 'confirm');
+  }
+
   cancelAction(): void { this.ask('cancel'); }
 
   /** Called when user clicks one of the option chips. */
   pickOption(option: string): void {
-    // Map friendly chip labels to what the agent expects
-    const map: Record<string, string> = {
-      'Confirm': 'confirm',
-      'Cancel': 'cancel',
-      'Yes, proceed': 'confirm',
-      'No, cancel': 'cancel',
-    };
-    this.ask(map[option] ?? option);
+    const confirmLabels = new Set(['Confirm', 'Yes, proceed']);
+    const cancelLabels  = new Set(['Cancel', 'No, cancel']);
+
+    if (confirmLabels.has(option)) { this.confirm(); return; }
+    if (cancelLabels.has(option))  { this.ask('cancel'); return; }
+
+    // For all other options (leave type names, day counts, etc.) — send as-is;
+    // the AI reads it from context and continues the conversation.
+    this.ask(option);
   }
 
 

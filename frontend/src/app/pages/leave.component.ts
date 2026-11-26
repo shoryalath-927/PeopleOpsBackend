@@ -2,6 +2,7 @@ import { Component, OnInit } from '@angular/core';
 import { forkJoin } from 'rxjs';
 import { AuthService } from '../core/auth.service';
 import { apiErrorMessage } from '../core/api-error';
+import { NotificationService } from '../core/notification.service';
 import {
   HolidayDto, LeaveApiService, LeaveBalanceDto, LeaveRequestDto, LeaveTypeDto,
 } from '../core/leave-api.service';
@@ -74,28 +75,7 @@ const today = () => new Date().toISOString().slice(0, 10);
         <app-icon name="calendar" [size]="18"></app-icon>No leave balance has been allocated to you for {{ year }} yet. Ask HR to allocate it.
       </div>
 
-      <!-- 1 · Policy defaults -->
-      <div class="card" *ngIf="types.length">
-        <div class="section-head">
-          <div><div class="eyebrow">Leave policy</div><div class="card-title">Default entitlements</div></div>
-          <a class="link" routerLink="/policies">View policy documents</a>
-        </div>
-        <table class="table">
-          <thead><tr><th>Leave type</th><th>Per year</th><th>Max in a row</th><th>Carry forward</th><th>During probation</th><th>Document needed</th></tr></thead>
-          <tbody>
-            <tr *ngFor="let t of types">
-              <td><b>{{ t.name }}</b> <span class="code-chip">{{ t.code }}</span></td>
-              <td>{{ t.annualQuota }} days</td>
-              <td>{{ t.maxConsecutiveDays }} days</td>
-              <td>{{ t.carryForwardLimit ? 'Up to ' + t.carryForwardLimit + ' days' : 'No' }}</td>
-              <td><span class="tag" [ngClass]="t.allowedInProbation ? 'Approved' : 'Rejected'">{{ t.allowedInProbation ? 'Allowed' : 'Not allowed' }}</span></td>
-              <td class="muted">{{ t.requiresDocumentAfterDays ? 'After ' + t.requiresDocumentAfterDays + ' days' : '—' }}</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-
-      <!-- 2 · Personal balance -->
+      <!-- 1 · Personal balance -->
       <div class="section-head bare" *ngIf="balanceViews.length">
         <div><div class="eyebrow">My balance · {{ year }}</div><div class="card-title">{{ totalAvailable }} days left</div></div>
       </div>
@@ -109,6 +89,33 @@ const today = () => new Date().toISOString().slice(0, 10);
             <ng-container *ngIf="b.type.carryForwardLimit"> · up to {{ b.type.carryForwardLimit }} carry forward</ng-container>
           </div>
         </div>
+      </div>
+
+      <!-- 2 · Policy defaults -->
+      <div class="card" *ngIf="types.length">
+        <div class="section-head">
+          <div><div class="eyebrow">Leave policy</div><div class="card-title">Default entitlements</div></div>
+          <a class="link" routerLink="/policies">View policy documents</a>
+        </div>
+        <table class="table">
+          <thead><tr><th>Leave type</th><th>Per year</th><th>Max in a row</th><th>Carry forward</th><th>Eligibility</th><th>During probation</th><th>Document needed</th></tr></thead>
+          <tbody>
+            <tr *ngFor="let t of types">
+              <td><b>{{ t.name }}</b> <span class="code-chip">{{ t.code }}</span></td>
+              <td>{{ t.annualQuota }} days</td>
+              <td>{{ t.maxConsecutiveDays }} days</td>
+              <td>{{ t.carryForwardLimit ? 'Up to ' + t.carryForwardLimit + ' days' : 'No' }}</td>
+              <td>
+                <span *ngIf="t.applicableGender" class="tag" [ngClass]="t.applicableGender === 'FEMALE' ? 'Leave' : 'Pending'">
+                  {{ t.applicableGender | titlecase }} only
+                </span>
+                <span *ngIf="!t.applicableGender" class="muted">All</span>
+              </td>
+              <td><span class="tag" [ngClass]="t.allowedInProbation ? 'Approved' : 'Rejected'">{{ t.allowedInProbation ? 'Allowed' : 'Not allowed' }}</span></td>
+              <td class="muted">{{ t.requiresDocumentAfterDays ? 'After ' + t.requiresDocumentAfterDays + ' days' : '—' }}</td>
+            </tr>
+          </tbody>
+        </table>
       </div>
 
       <!-- 3 · Others -->
@@ -196,7 +203,7 @@ export class LeaveComponent implements OnInit {
   busyId: number | null = null;
   form = { leaveTypeId: null as number | null, startDate: '', endDate: '', reason: '' };
 
-  constructor(public api: LeaveApiService, public auth: AuthService) {}
+  constructor(public api: LeaveApiService, public auth: AuthService, private notifs: NotificationService) {}
 
   ngOnInit(): void { this.load(); }
 
@@ -322,7 +329,9 @@ export class LeaveComponent implements OnInit {
       next: r => {
         this.submitting = false;
         this.showForm = false;
-        this.notice = `Request #${r.id} submitted — ${r.days} day${r.days === 1 ? '' : 's'} of ${this.typeName(r.leaveTypeId)}, awaiting approval.`;
+        const msg = `Request #${r.id} submitted — ${r.days} day${r.days === 1 ? '' : 's'} of ${this.typeName(r.leaveTypeId)}, awaiting approval.`;
+        this.notice = msg;
+        this.notifs.showLocal('LEAVE_APPLIED', 'Leave request submitted', msg);
         this.form = { leaveTypeId: this.form.leaveTypeId, startDate: '', endDate: '', reason: '' };
         this.load();
       },

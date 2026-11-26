@@ -22,6 +22,7 @@ export const NAV: NavItem[] = [
   { label: 'Roles', icon: 'shield', link: '/people/roles', roles: ['HR_ADMIN'], group: 'people' },
   { label: 'Invitations', icon: 'pencil', link: '/people/invitations', roles: ['MANAGER', 'HR_ADMIN'], group: 'people' },
   { label: 'Attendance', icon: 'clock', link: '/attendance', roles: ALL, group: 'workspace' },
+  { label: 'Tickets', icon: 'scroll', link: '/tickets', roles: ALL, group: 'workspace' },
   { label: 'Dashboard', icon: 'grid', link: '/dashboard', roles: ALL, group: 'workspace' },
   { label: 'Audit Log', icon: 'scroll', link: '/audit', roles: ALL, group: 'workspace' },
   { label: 'Policy Documents', icon: 'file', link: '/policies', roles: ALL, group: 'workspace' },

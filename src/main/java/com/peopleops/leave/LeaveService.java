@@ -7,6 +7,7 @@ import com.peopleops.common.PolicyViolationException;
 import com.peopleops.employee.EmployeeRepository;
 import com.peopleops.guard.DefaultPolicyGuard;
 import com.peopleops.guard.GuardResult;
+import com.peopleops.notification.NotificationService;
 import com.peopleops.security.AuthenticatedUser;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -27,6 +28,7 @@ public class LeaveService {
     private final DefaultPolicyGuard policyGuard;
     private final AuditLogService auditLogService;
     private final LeaveSetupService leaveSetupService;
+    private final NotificationService notificationService;
 
     @Transactional
     public LeaveRequestResponse apply(ApplyLeaveCommand cmd, AuthenticatedUser actor) {
@@ -131,6 +133,11 @@ public class LeaveService {
         LeaveRequest saved = leaveRequestRepository.save(req);
         auditLogService.log(actor.orgId(), actor.employeeId(), "APPROVE_LEAVE",
                 req.getEmployeeId(), null, AuditLog.Outcome.ALLOWED, reason);
+        notificationService.notify(
+                req.getEmployeeId(), actor.orgId(),
+                "LEAVE_APPROVED",
+                "Leave Approved",
+                "Your leave from " + req.getStartDate() + " to " + req.getEndDate() + " has been approved.");
         return LeaveRequestResponse.from(saved);
     }
 
@@ -143,6 +150,12 @@ public class LeaveService {
         LeaveRequest saved = leaveRequestRepository.save(req);
         auditLogService.log(actor.orgId(), actor.employeeId(), "REJECT_LEAVE",
                 req.getEmployeeId(), null, AuditLog.Outcome.ALLOWED, reason);
+        notificationService.notify(
+                req.getEmployeeId(), actor.orgId(),
+                "LEAVE_REJECTED",
+                "Leave Rejected",
+                "Your leave request from " + req.getStartDate() + " to " + req.getEndDate() + " was not approved."
+                        + (reason != null && !reason.isBlank() ? " Reason: " + reason : ""));
         return LeaveRequestResponse.from(saved);
     }
 

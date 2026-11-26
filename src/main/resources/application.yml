@@ -86,7 +86,7 @@ rag:
   groq:
     base-url: https://api.groq.com/openai/v1
     api-key: ${GROQ_API_KEY:}
-    model: qwen/qwen3.8-27b
+    model: ${GROQ_MODEL:openai/gpt-oss-120b}
 
 ---
 # ── Docker profile (service name replaces localhost) ─────────────────────────

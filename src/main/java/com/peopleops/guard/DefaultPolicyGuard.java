@@ -38,6 +38,19 @@ public class DefaultPolicyGuard implements PolicyGuard {
 
         Employee employee = employeeRepository.findByIdAndOrgId(user.employeeId(), user.orgId())
                 .orElse(null);
+
+        // Gender gate: block if the leave type is restricted to a gender the employee doesn't have
+        if (employee != null
+                && leaveType.getApplicableGender() != null
+                && !leaveType.getApplicableGender().isBlank()
+                && employee.getGender() != null
+                && !employee.getGender().isBlank()
+                && !leaveType.getApplicableGender().equalsIgnoreCase(employee.getGender())) {
+            return GuardResult.block("GENDER_RESTRICTED",
+                    "'" + leaveType.getName() + "' is only available to "
+                            + leaveType.getApplicableGender().toLowerCase() + " employees");
+        }
+
         if (employee != null && employee.isOnProbation() && !leaveType.isAllowedInProbation()) {
             return GuardResult.block("PROBATION_RESTRICTED",
                     "Leave type '" + leaveType.getName() + "' is not allowed during probation");

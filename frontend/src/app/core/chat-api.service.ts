@@ -9,6 +9,21 @@ import { apiErrorMessage } from './api-error';
 export interface ChatMessageDto { role: 'user' | 'assistant'; content: string; createdAt: string; }
 export interface ChatSessionDto { id: string; title: string; updatedAt: string; messages: ChatMessageDto[]; }
 
+export interface LeaveTypeOption { id: number; code: string; name: string; available: number; }
+export interface LeaveFormData {
+  types: LeaveTypeOption[];
+  prefillCode: string | null;
+  prefillStartDate: string | null;
+  prefillEndDate: string | null;
+}
+
+export interface TicketFormData {
+  prefillSubject: string | null;
+  prefillDescription: string | null;
+  prefillCategory: string | null;
+  prefillPriority: string | null;
+}
+
 /** POST /api/chat → data */
 export interface AgentResponse {
   sessionId: string;
@@ -16,6 +31,8 @@ export interface AgentResponse {
   requiresConfirmation: boolean;
   pendingActionSummary: string | null;
   options: string[];
+  leaveForm: LeaveFormData | null;
+  ticketForm: TicketFormData | null;
 }
 
 // ---- UI state ----
@@ -25,6 +42,8 @@ export interface LiveMessage {
   requiresConfirmation?: boolean;
   pendingAction?: string | null;
   options?: string[];
+  leaveForm?: LeaveFormData | null;
+  ticketForm?: TicketFormData | null;
   error?: boolean;
 }
 
@@ -118,6 +137,8 @@ export class ChatApiService {
             requiresConfirmation: resp.requiresConfirmation,
             pendingAction: resp.pendingActionSummary,
             options: resp.options ?? [],
+            leaveForm: resp.leaveForm ?? null,
+            ticketForm: resp.ticketForm ?? null,
           });
           // Backend may assign its own id; keep both keys pointing at this session.
           if (resp.sessionId && resp.sessionId !== session.id) this.live.set(resp.sessionId, session);

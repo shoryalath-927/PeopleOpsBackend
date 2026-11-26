@@ -50,6 +50,10 @@ public class Employee extends BaseEntity {
     @Column(name = "profile_image_url", length = 500)
     private String profileImageUrl;
 
+    /** MALE / FEMALE / OTHER — nullable; used to gate gender-restricted leave types. */
+    @Column(length = 10)
+    private String gender;
+
     public boolean isOnProbation() {
         return probationEndDate != null && LocalDate.now().isBefore(probationEndDate);
     }

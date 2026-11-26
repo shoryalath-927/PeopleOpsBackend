@@ -2,6 +2,8 @@ package com.peopleops.leave;
 
 import com.peopleops.common.EntityNotFoundException;
 import com.peopleops.config.ApiResponse;
+import com.peopleops.employee.Employee;
+import com.peopleops.employee.EmployeeRepository;
 import com.peopleops.security.AuthenticatedUser;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
@@ -21,6 +23,7 @@ import java.util.List;
 public class LeaveTypeController {
 
     private final LeaveTypeRepository leaveTypeRepository;
+    private final EmployeeRepository employeeRepository;
 
     public record CreateLeaveTypeRequest(
             @NotBlank String code,
@@ -29,13 +32,42 @@ public class LeaveTypeController {
             @NotNull Integer maxConsecutiveDays,
             int carryForwardLimit,
             boolean allowedInProbation,
-            Integer requiresDocumentAfterDays
+            Integer requiresDocumentAfterDays,
+            String applicableGender
     ) {}
 
+    /**
+     * Returns leave types filtered by the caller's gender.
+     * HR_ADMIN always sees all types (for policy management).
+     * Employees/managers with a known gender see only types that match or have no gender restriction.
+     * Employees with no gender set see all types.
+     */
     @GetMapping
     public ResponseEntity<ApiResponse<List<LeaveType>>> list(
             @AuthenticationPrincipal AuthenticatedUser user) {
-        return ResponseEntity.ok(ApiResponse.ok(leaveTypeRepository.findByOrgId(user.orgId())));
+
+        List<LeaveType> all = leaveTypeRepository.findByOrgId(user.orgId());
+
+        // HR admins see everything — they manage the policy, not apply for leave here
+        if ("HR_ADMIN".equals(user.roleName())) {
+            return ResponseEntity.ok(ApiResponse.ok(all));
+        }
+
+        Employee employee = employeeRepository.findByIdAndOrgId(user.employeeId(), user.orgId())
+                .orElse(null);
+        String gender = employee != null ? employee.getGender() : null;
+
+        // If gender is unknown, return all types (no restriction)
+        if (gender == null || gender.isBlank()) {
+            return ResponseEntity.ok(ApiResponse.ok(all));
+        }
+
+        List<LeaveType> filtered = all.stream()
+                .filter(lt -> lt.getApplicableGender() == null
+                        || lt.getApplicableGender().equalsIgnoreCase(gender))
+                .toList();
+
+        return ResponseEntity.ok(ApiResponse.ok(filtered));
     }
 
     @PostMapping
@@ -46,11 +78,14 @@ public class LeaveTypeController {
         if (leaveTypeRepository.existsByCodeAndOrgId(req.code(), user.orgId())) {
             throw new IllegalArgumentException("Leave type code already exists: " + req.code());
         }
+        String gender = req.applicableGender() != null && !req.applicableGender().isBlank()
+                ? req.applicableGender().toUpperCase() : null;
         LeaveType lt = LeaveType.builder()
                 .orgId(user.orgId()).code(req.code().toUpperCase()).name(req.name())
                 .annualQuota(req.annualQuota()).maxConsecutiveDays(req.maxConsecutiveDays())
                 .carryForwardLimit(req.carryForwardLimit()).allowedInProbation(req.allowedInProbation())
                 .requiresDocumentAfterDays(req.requiresDocumentAfterDays())
+                .applicableGender(gender)
                 .build();
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(ApiResponse.ok(leaveTypeRepository.save(lt), "Leave type created"));

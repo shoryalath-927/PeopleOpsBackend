@@ -1,10 +1,11 @@
-import { Component, ElementRef, HostListener, ViewChild } from '@angular/core';
+import { Component, ElementRef, HostListener, OnInit, ViewChild } from '@angular/core';
 import { NavigationEnd, Router } from '@angular/router';
 import { filter } from 'rxjs';
 import { DataService } from './core/data.service';
 import { navFor } from './layout/sidebar.component';
 import { AuthService } from './core/auth.service';
 import { Chat } from './core/models';
+import { AppNotification, NotificationService } from './core/notification.service';
 
 interface PaletteItem { label: string; hint: string; icon: string; run: () => void; }
 
@@ -31,21 +32,39 @@ interface PaletteItem { label: string; hint: string; icon: string; run: () => vo
         <div class="empty" *ngIf="!results.length">No matches — press Enter to ask Copilot.</div>
       </div>
     </div>
+  </div>
+
+  <!-- Toast notifications -->
+  <div class="toast-stack" *ngIf="toasts.length">
+    <div class="app-toast" *ngFor="let t of toasts" [ngClass]="toastClass(t.type)" (click)="dismissToast(t)">
+      <div class="toast-icon">
+        <app-icon [name]="toastIcon(t.type)" [size]="18"></app-icon>
+      </div>
+      <div class="toast-content">
+        <div class="toast-title">{{ t.title }}</div>
+        <div class="toast-body">{{ t.body }}</div>
+      </div>
+      <button class="toast-close"><app-icon name="x" [size]="14"></app-icon></button>
+    </div>
   </div>`,
 })
-export class AppComponent {
+export class AppComponent implements OnInit {
   @ViewChild('paletteInput') paletteInput?: ElementRef<HTMLInputElement>;
   paletteOpen = false;
   query = '';
   private chats: Chat[] = [];
 
   authPage = true;
+  toasts: (AppNotification & { _timerId?: any })[] = [];
 
-  constructor(private router: Router, private data: DataService, private auth: AuthService) {
+  constructor(
+    private router: Router,
+    private data: DataService,
+    private auth: AuthService,
+    private notificationSvc: NotificationService,
+  ) {
     data.chats$.subscribe(c => (this.chats = c));
 
-    // Refresh role + permissions from server on every page load so stale localStorage sessions
-    // always reflect the current DB role (e.g. after a role change or first registration).
     if (auth.isLoggedIn) {
       auth.loadMe().subscribe({ error: () => {} });
     }
@@ -55,6 +74,40 @@ export class AppComponent {
       this.authPage = ['/login', '/register', '/onboard'].some(p => url.startsWith(p));
       if (this.authPage) this.paletteOpen = false;
     });
+  }
+
+  ngOnInit(): void {
+    // Start/stop polling as the session changes (login → start, logout → stop).
+    this.auth.session$.subscribe(s => {
+      if (s) this.notificationSvc.startPolling();
+      else    this.notificationSvc.reset();
+    });
+
+    this.notificationSvc.toast$.subscribe(n => {
+      const toast = { ...n } as AppNotification & { _timerId?: any };
+      this.toasts = [toast, ...this.toasts].slice(0, 5);
+      toast._timerId = setTimeout(() => this.dismissToast(toast), 6000);
+    });
+  }
+
+  dismissToast(t: AppNotification): void {
+    clearTimeout((t as any)._timerId);
+    this.toasts = this.toasts.filter(x => x !== t);
+  }
+
+  toastClass(type: string): string {
+    if (type === 'LEAVE_APPROVED' || type === 'TICKET_RESOLVED' || type === 'TICKET_CLOSED') return 'toast-success';
+    if (type === 'LEAVE_REJECTED') return 'toast-error';
+    if (type === 'TICKET_RAISED' || type === 'LEAVE_APPLIED') return 'toast-info';
+    return 'toast-info';
+  }
+
+  toastIcon(type: string): string {
+    if (type === 'LEAVE_APPROVED' || type === 'LEAVE_APPLIED') return 'checkCircle';
+    if (type === 'LEAVE_REJECTED') return 'x';
+    if (type === 'TICKET_RAISED') return 'scroll';
+    if (type === 'TICKET_RESOLVED' || type === 'TICKET_CLOSED') return 'checkCircle';
+    return 'bell';
   }
 
   get results(): PaletteItem[] {

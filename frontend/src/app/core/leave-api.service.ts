@@ -17,6 +17,7 @@ export interface LeaveTypeDto {
   carryForwardLimit: number;
   allowedInProbation: boolean;
   requiresDocumentAfterDays: number | null;
+  applicableGender: 'MALE' | 'FEMALE' | 'OTHER' | null;
 }
 
 export interface LeaveBalanceDto {

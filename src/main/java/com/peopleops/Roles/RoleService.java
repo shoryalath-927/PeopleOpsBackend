@@ -122,6 +122,12 @@ public class RoleService {
         return getModulesByRoleId(emp.getRole().getId());
     }
 
+    public List<RoleController.ModuleOption> getAllModules() {
+        return moduleRepository.findAll().stream()
+                .map(m -> new RoleController.ModuleOption(m.getId(), m.getName()))
+                .toList();
+    }
+
     public List<RoleUserDto> getUsersForRole(Long roleId) {
         if (!roleRepository.existsById(roleId)) throw notFound(roleId);
         return employeeRepository.findByRoleId(roleId).stream()

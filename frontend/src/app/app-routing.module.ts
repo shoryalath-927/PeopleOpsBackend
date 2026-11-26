@@ -13,6 +13,7 @@ import { OrgChartComponent } from './pages/org-chart.component';
 import { MyTeamComponent } from './pages/my-team.component';
 import { EmployeesComponent } from './pages/employees.component';
 import { RolesComponent } from './pages/roles.component';
+import { TicketsComponent } from './pages/tickets.component';
 import { DashboardComponent } from './pages/dashboard.component';
 import { AuditComponent } from './pages/audit.component';
 import { PoliciesComponent } from './pages/policies.component';
@@ -46,6 +47,7 @@ const routes: Routes = [
       { path: 'people/invitations', component: InvitationsComponent, canActivate: [roleGuard(['MANAGER', 'HR_ADMIN'])] },
       { path: 'people', redirectTo: 'people/my-team', pathMatch: 'full' },
 
+      { path: 'tickets', component: TicketsComponent },
       { path: 'attendance', component: AttendanceComponent },
       { path: 'dashboard', component: DashboardComponent },
       { path: 'audit', component: AuditComponent },

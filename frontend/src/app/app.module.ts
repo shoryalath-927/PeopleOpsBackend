@@ -24,6 +24,7 @@ import { OrgChartComponent, OrgNodeComponent } from './pages/org-chart.component
 import { MyTeamComponent } from './pages/my-team.component';
 import { EmployeesComponent } from './pages/employees.component';
 import { RolesComponent } from './pages/roles.component';
+import { TicketsComponent } from './pages/tickets.component';
 
 @NgModule({
   declarations: [
@@ -47,6 +48,7 @@ import { RolesComponent } from './pages/roles.component';
     MyTeamComponent,
     EmployeesComponent,
     RolesComponent,
+    TicketsComponent,
   ],
   imports: [BrowserModule, FormsModule, HttpClientModule, AppRoutingModule],
   providers: [{ provide: HTTP_INTERCEPTORS, useClass: AuthInterceptor, multi: true }],

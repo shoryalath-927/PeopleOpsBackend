@@ -19,47 +19,63 @@ public class ChatHistoryService {
     public record MessageDto(String role, String content, String createdAt) {}
     public record SessionDto(String id, String title, String updatedAt, List<MessageDto> messages) {}
 
-    /**
-     * Persist a user+assistant exchange.
-     * - Only saves the user message if it's a real user query (not a tool-call marker).
-     * - Only sets the session title once (from the very first meaningful user message).
-     * - Skips silent system strings like "[tool: xxx]" or single-word confirmations as titles.
-     */
+    /** Creates the session record (title) if it doesn't exist yet — called before tool execution. */
     @Transactional
-    public void persist(String sessionId, Long employeeId, Long orgId,
-                        String userText, String assistantText) {
-        if (sessionId == null || sessionId.isBlank()) return;
+    public void ensureSession(String sessionId, Long employeeId, Long orgId, String firstUserMessage) {
+        if (sessionId == null || sessionId.isBlank() || sessionRepo.existsById(sessionId)) return;
+        String title = (firstUserMessage == null || firstUserMessage.isBlank()) ? "Chat"
+                : firstUserMessage.length() > 80 ? firstUserMessage.substring(0, 80) + "…" : firstUserMessage;
         try {
-            boolean isToolMarker = userText != null && userText.startsWith("[tool:");
-            boolean exists = sessionRepo.existsById(sessionId);
-
-            if (!exists) {
-                // Pick the best title: skip tool markers and one-word confirms
-                String title = isToolMarker ? "Chat" : (userText != null && userText.length() > 2 ? userText : "Chat");
-                if (title.length() > 80) title = title.substring(0, 80) + "…";
-                sessionRepo.save(ChatSession.builder()
-                        .id(sessionId).employeeId(employeeId).orgId(orgId).title(title).build());
-            } else {
-                // Touch updatedAt so the session rises in the history list
-                sessionRepo.findById(sessionId).ifPresent(s -> sessionRepo.save(s));
-            }
-
-            // Save user message (skip tool markers — the original user message was already saved)
-            if (!isToolMarker && userText != null && !userText.isBlank()) {
-                messageRepo.save(ChatMessage.builder()
-                        .sessionId(sessionId).role(ChatMessage.Role.user).content(userText).build());
-            }
-            if (assistantText != null && !assistantText.isBlank()) {
-                messageRepo.save(ChatMessage.builder()
-                        .sessionId(sessionId).role(ChatMessage.Role.assistant).content(assistantText).build());
-            }
+            sessionRepo.save(ChatSession.builder()
+                    .id(sessionId).employeeId(employeeId).orgId(orgId).title(title).build());
         } catch (Exception e) {
-            log.warn("Failed to persist chat for session {}: {}", sessionId, e.getMessage());
+            log.debug("ensureSession skipped (concurrent create): {}", e.getMessage());
         }
     }
 
-    /** Last `limit` sessions for this employee, each with its full message history. */
+    /** Save only the user message for a turn — called once at the start of each chat() call. */
+    @Transactional
+    public void persistUserMessage(String sessionId, String content) {
+        if (sessionId == null || content == null || content.isBlank()) return;
+        try {
+            messageRepo.save(ChatMessage.builder()
+                    .sessionId(sessionId).role(ChatMessage.Role.user).content(content).build());
+            // Touch updatedAt on the session so it rises in the history list
+            sessionRepo.findById(sessionId).ifPresent(s -> sessionRepo.save(s));
+        } catch (Exception e) {
+            log.debug("persistUserMessage failed for {}: {}", sessionId, e.getMessage());
+        }
+    }
+
+    /**
+     * Persist only the assistant reply.
+     * User message is saved separately via persistUserMessage() — called once per turn.
+     */
+    @Transactional
+    public void persist(String sessionId, Long employeeId, Long orgId,
+                        String userTextUnused, String assistantText) {
+        if (sessionId == null || assistantText == null || assistantText.isBlank()) return;
+        try {
+            messageRepo.save(ChatMessage.builder()
+                    .sessionId(sessionId).role(ChatMessage.Role.assistant).content(assistantText).build());
+            sessionRepo.findById(sessionId).ifPresent(s -> sessionRepo.save(s));
+        } catch (Exception e) {
+            log.warn("Failed to persist assistant message for {}: {}", sessionId, e.getMessage());
+        }
+    }
+
+    /** Last `limit` sessions for this employee — titles only (no messages, for sidebar). */
     public List<SessionDto> getHistory(Long employeeId, int limit) {
+        return sessionRepo.findByEmployeeIdOrderByUpdatedAtDesc(
+                employeeId, PageRequest.of(0, limit)
+        ).stream()
+         .map(s -> new SessionDto(s.getId(), s.getTitle(),
+                 s.getUpdatedAt() != null ? s.getUpdatedAt().toString() : "", List.of()))
+         .toList();
+    }
+
+    /** Full message list for a single session — used when navigating to a past chat. */
+    public List<SessionDto> getHistoryWithMessages(Long employeeId, int limit) {
         return sessionRepo.findByEmployeeIdOrderByUpdatedAtDesc(
                 employeeId, PageRequest.of(0, limit)
         ).stream().map(s -> {
@@ -73,9 +89,8 @@ public class ChatHistoryService {
         }).toList();
     }
 
-    /** Messages for a single session (for loading a past conversation). */
+    /** All messages for a session — used to restore a past chat on navigation. */
     public List<MessageDto> getMessages(String sessionId, Long employeeId) {
-        // Verify ownership
         return sessionRepo.findById(sessionId)
                 .filter(s -> s.getEmployeeId().equals(employeeId))
                 .map(s -> messageRepo.findBySessionIdOrderByCreatedAtAsc(sessionId)
