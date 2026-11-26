@@ -1,0 +1,101 @@
+spring:
+  application:
+    name: peopleops-copilot
+  mvc:
+    log-request-details: true
+
+  datasource:
+    url: ${DB_URL:jdbc:mysql://localhost:3306/peopleops?createDatabaseIfNotExist=true&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC}
+    username: ${DB_USER:peopleops}
+    password: ${DB_PASSWORD:peopleops123}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+
+  jpa:
+    hibernate:
+      ddl-auto: validate          # Flyway owns the schema; Hibernate only validates
+    show-sql: false
+    open-in-view: false
+    properties:
+      hibernate:
+        dialect: org.hibernate.dialect.MySQLDialect
+        format_sql: true
+
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    baseline-on-migrate: false
+
+# ── JWT ───────────────────────────────────────────────────────────────────────
+jwt:
+  secret: ${JWT_SECRET:ThisIsADevSecretKeyAndMustBeReplaced-AtLeast256BitsLong!!}
+  expiration-ms: 86400000   # 24 h
+
+# ── CORS (Angular dev server) ─────────────────────────────────────────────────
+# Wired in Phase 2 SecurityConfig.  Value is here so it can be overridden per env.
+cors:
+  allowed-origins: "http://localhost:4200"
+
+# ── Springdoc / Swagger UI ────────────────────────────────────────────────────
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+  swagger-ui:
+    path: /swagger-ui.html
+    operations-sorter: alpha
+
+# ── Server ────────────────────────────────────────────────────────────────────
+server:
+  port: 8080
+
+# ── Logging ───────────────────────────────────────────────────────────────────
+logging:
+  level:
+    org.springframework.web.servlet.DispatcherServlet: DEBUG
+    org.springframework.security: INFO
+    com.peopleops: DEBUG
+
+# ── Actuator (health check for Docker) ───────────────────────────────────────
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health, info
+
+# ── Email (SMTP) ──────────────────────────────────────────────────────────────
+# Set SMTP_HOST, SMTP_USER, SMTP_PASS env vars or fill below for Gmail:
+# spring.mail.host=smtp.gmail.com  port=587  username=you@gmail.com
+# password=your-app-password  (generate at myaccount.google.com/apppasswords)
+  mail:
+    host: ${SMTP_HOST:smtp.gmail.com}
+    port: ${SMTP_PORT:587}
+    username: ${SMTP_USER:noreply@peopleops.in}
+    password: ${SMTP_PASS:}
+    properties:
+      mail.smtp.auth: true
+      mail.smtp.starttls.enable: true
+
+app:
+  frontend-url: ${FRONTEND_URL:http://localhost:4200}
+
+# ── RAG / AI config ───────────────────────────────────────────────────────────
+rag:
+  ollama:
+    base-url: ${OLLAMA_URL:http://localhost:11434}
+    embed-model: nomic-embed-text
+    chat-model: llama3.2
+  groq:
+    base-url: https://api.groq.com/openai/v1
+    api-key: ${GROQ_API_KEY:}
+    model: qwen/qwen3.8-27b
+
+---
+# ── Docker profile (service name replaces localhost) ─────────────────────────
+spring:
+  config:
+    activate:
+      on-profile: docker
+
+  datasource:
+    url: ${DB_URL:jdbc:mysql://mysql:3306/peopleops?createDatabaseIfNotExist=true&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC}
+    username: ${DB_USER:peopleops}
+    password: ${DB_PASSWORD:peopleops123}
